@@ -1,0 +1,49 @@
+name: Fehler melden
+description: Etwas in Benotix funktioniert nicht wie erwartet.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Hast du denselben Fehler schon in der Liste gefunden? Dann gib ihm lieber ein 👍, statt einen neuen zu eröffnen. Wünsche und Ideen gehören in die [Ideen](https://github.com/grisu314-ui/benotix_web/discussions/categories/ideas).
+
+        **Alles hier ist öffentlich.** Bitte keine Namen, Noten, Notizen oder Fotos von Schülerinnen und Schülern, auch nicht auf Bildschirmfotos, und nie deine Passphrase. Erfundene Namen wie „Anna Ahorn“ helfen genauso.
+  - type: input
+    id: version
+    attributes:
+      label: Version von Benotix
+      description: In der App unter Einstellungen, Über.
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android Version
+    validations:
+      required: true
+  - type: input
+    id: geraet
+    attributes:
+      label: Handy oder Tablet
+      placeholder: Hersteller und Modell
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Wie lässt es sich auslösen?
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was hast du erwartet?
+  - type: checkboxes
+    id: datenschutz
+    attributes:
+      label: Datenschutz
+      options:
+        - label: Ich habe keine Namen, Noten, Notizen oder Fotos von Schülerinnen und Schülern eingefügt, auch nicht auf Bildschirmfotos, und keine Passphrase.
+          required: true

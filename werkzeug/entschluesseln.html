@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nichts verlässt den Rechner: keine Verbindung ins Netz, keine fremden Dateien. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Benotix entschlüsseln</title>
+<style>
+  :root { --text: #211a14; --grund: #ffffff; --rand: #d4d4d4; --akzent: #286412; --fehler: #ba1a1a; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --text: #eee0d5; --grund: #19120c; --rand: #534437; --akzent: #95d878; --fehler: #ffb4ab; } }
+  body { margin: 0; background: var(--grund); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 1.5rem; margin: 0 0 8px; }
+  label { display: block; margin: 16px 0 4px; font-weight: 600; }
+  input[type=password], input[type=text], input[type=file] { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--rand); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+  button { margin-top: 16px; padding: 12px 20px; border: 0; border-radius: 20px; background: var(--akzent); color: var(--grund); font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #meldung { margin-top: 16px; white-space: pre-line; }
+  .fehler { color: var(--fehler); }
+  small { color: inherit; opacity: .8; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Benotix entschlüsseln</h1>
+  <p>Dieses Werkzeug öffnet eine Sicherung von Benotix (Datei auf <code>.benotix</code>) ohne die App. Es läuft nur hier im Browser, auch ohne Internet; nichts wird gesendet. Heraus kommt die Datenbank von Benotix als SQLite Datei, lesbar etwa mit „DB Browser for SQLite“. Zurück in die App kommt eine Sicherung einfacher über „Wiederherstellen“ in Benotix.</p>
+  <label for="datei">Sicherung</label>
+  <input id="datei" type="file" accept=".benotix">
+  <label for="passphrase">Passphrase</label>
+  <input id="passphrase" type="password" autocomplete="off" spellcheck="false">
+  <label><input id="zeigen" type="checkbox"> Passphrase anzeigen</label>
+  <button id="los" type="button">Entschlüsseln</button>
+  <div id="meldung" role="status"></div>
+  <p><small>Sicherung im Format 1: Schlüssel aus der Passphrase mit PBKDF2-HMAC-SHA256, Inhalt mit AES-256-GCM in Abschnitten zu 1 MiB. Mehr zu Benotix auf <a href="https://benotix.app/">benotix.app</a>.</small></p>
+</main>
+<script>
+"use strict";
+const KOPF = 76, ABSCHNITT = 1048576, TAG = 16;
+const el = (id) => document.getElementById(id);
+
+function zahl(b, ab, n) { let w = 0n; for (let i = 0; i < n; i++) w = (w << 8n) | BigInt(b[ab + i]); return w; }
+
+/** Wie in der App: ohne Leerzeichen, Tabulatoren und Zeilenumbrüche am Rand, in Unicode NFC, als UTF-8. */
+function passphraseBytes(p) { return new TextEncoder().encode(p.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "").normalize("NFC")); }
+
+function kopfLesen(b) {
+  if (b.length < 8 || new TextDecoder().decode(b.subarray(0, 7)) !== "BENOTIX") throw new Error("Das ist keine Sicherung von Benotix.");
+  if (b[7] !== 1) throw new Error("Diese Sicherung stammt aus einer neueren Version von Benotix. Ein neueres Werkzeug liegt bei der neuen Version.");
+  if (b.length < KOPF) throw new Error("Die Sicherung ist unvollständig.");
+  const k = {
+    roh: b.slice(0, KOPF),
+    iterationen: Number(zahl(b, 8, 4)),
+    salz: b.slice(12, 28),
+    nonce: b.slice(28, 40),
+    zeit: Number(zahl(b, 40, 8)),
+    schema: Number(zahl(b, 48, 4)),
+    laenge: Number(zahl(b, 52, 8)),
+    pruefwert: b.slice(60, 76),
+  };
+  if (k.iterationen < 100000 || k.iterationen > 10000000) throw new Error("Die Sicherung ist beschädigt.");
+  k.abschnitte = Math.max(1, Math.ceil(k.laenge / ABSCHNITT));
+  if (b.length !== KOPF + k.laenge + TAG * k.abschnitte) throw new Error("Die Sicherung ist unvollständig oder beschädigt. Nimm eine andere.");
+  return k;
+}
+
+function abschnittNonce(k, i) { const n = k.nonce.slice(); for (let j = 0; j < 4; j++) n[8 + j] ^= (i >>> (8 * (3 - j))) & 0xff; return n; }
+function abschnittDaten(k, i) { const d = new Uint8Array(KOPF + 4); d.set(k.roh); new DataView(d.buffer).setUint32(KOPF, i); return d; }
+
+async function entschluesseln(b, passphrase, melden) {
+  const k = kopfLesen(b);
+  const s = crypto.subtle;
+  melden("Leite den Schlüssel ab …");
+  const basis = await s.importKey("raw", passphraseBytes(passphrase), "PBKDF2", false, ["deriveBits"]);
+  const schluessel = new Uint8Array(await s.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: k.salz, iterations: k.iterationen }, basis, 256));
+  const hmac = await s.importKey("raw", schluessel, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const pruefwert = new Uint8Array(await s.sign("HMAC", hmac, new TextEncoder().encode("Benotix Passphrase"))).slice(0, 16);
+  if (!pruefwert.every((x, i) => x === k.pruefwert[i])) throw new Error("Die Passphrase stimmt nicht.");
+  const aes = await s.importKey("raw", schluessel, "AES-GCM", false, ["decrypt"]);
+  const teile = [];
+  let pos = KOPF, rest = k.laenge;
+  for (let i = 0; i < k.abschnitte; i++) {
+    const l = Math.min(rest, ABSCHNITT);
+    rest -= l;
+    try {
+      teile.push(await s.decrypt({ name: "AES-GCM", iv: abschnittNonce(k, i), additionalData: abschnittDaten(k, i), tagLength: 128 }, aes, b.subarray(pos, pos + l + TAG)));
+    } catch (e) {
+      throw new Error("Die Sicherung ist beschädigt (Abschnitt " + (i + 1) + "). Nimm eine andere.");
+    }
+    pos += l + TAG;
+    melden("Entschlüssele … " + Math.round(100 * (i + 1) / k.abschnitte) + " %");
+  }
+  return { k, daten: new Blob(teile, { type: "application/vnd.sqlite3" }) };
+}
+
+function zeitText(ms) { return new Date(ms).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }); }
+
+el("zeigen").addEventListener("change", (e) => { el("passphrase").type = e.target.checked ? "text" : "password"; });
+el("los").addEventListener("click", async () => {
+  const meldung = el("meldung");
+  const melden = (t, fehler) => { meldung.textContent = t; meldung.className = fehler ? "fehler" : ""; };
+  const datei = el("datei").files[0];
+  if (!datei) return melden("Wähle zuerst eine Sicherung.", true);
+  if (!crypto || !crypto.subtle) return melden("Dieser Browser kann nicht entschlüsseln. Nimm einen aktuellen Firefox, Chrome, Edge oder Safari.", true);
+  el("los").disabled = true;
+  try {
+    const { k, daten } = await entschluesseln(new Uint8Array(await datei.arrayBuffer()), el("passphrase").value, melden);
+    const name = datei.name.replace(/\.benotix$/i, "") + ".db";
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(daten);
+    a.download = name;
+    a.textContent = name + " speichern";
+    meldung.className = "";
+    meldung.textContent = "Entschlüsselt: Stand vom " + zeitText(k.zeit) + ", Datenbank Version " + k.schema + ".\n";
+    meldung.appendChild(a);
+    a.click();
+  } catch (e) {
+    melden(e.message || String(e), true);
+  } finally {
+    el("los").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

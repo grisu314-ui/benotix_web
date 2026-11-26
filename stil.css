@@ -1,0 +1,22 @@
+/* benotix.app: one stylesheet, nothing from other servers (no fonts, no scripts).
+   Colours of the app (E-74, shared/.../ui/Theme.kt): surface, on surface, primary, outline variant. */
+:root { color-scheme: light dark; --text: #211a14; --leise: #534437; --grund: #ffffff; --link: #286412; --linie: #d4d4d4; --kasten: #f2f2f2; --gold: #804b00; }
+@media (prefers-color-scheme: dark) {
+  :root { --text: #eee0d5; --leise: #d8c3b1; --grund: #19120c; --link: #95d878; --linie: #534437; --kasten: #261e18; --gold: #ffb86e; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--grund); color: var(--text); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header, main, footer { max-width: 46rem; margin: 0 auto; padding: 0 16px; }
+header { padding-top: 20px; }
+header a { color: var(--text); font-weight: 700; font-size: 1.15rem; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
+header img { width: 40px; height: 40px; border-radius: 10px; }
+main { padding-top: 8px; padding-bottom: 32px; overflow-wrap: break-word; }
+h1 { font-size: 1.9rem; line-height: 1.25; margin: .6rem 0 1rem; }
+h2 { font-size: 1.35rem; margin-top: 2rem; border-bottom: 1px solid var(--linie); padding-bottom: .2rem; }
+h3 { font-size: 1.1rem; margin-top: 1.5rem; }
+a { color: var(--link); }
+li { margin: .3rem 0; }
+.kasten { background: var(--kasten); border-left: 4px solid var(--gold); border-radius: 12px; padding: 12px 16px; }
+.leise { color: var(--leise); }
+footer { border-top: 1px solid var(--linie); padding-top: 12px; padding-bottom: 32px; color: var(--leise); font-size: .95rem; }
+footer a { display: inline-block; margin: 0 1rem .4rem 0; }
